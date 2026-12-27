@@ -8,6 +8,7 @@ import io.github.debridread.DebridReadApplication
 import io.github.debridread.domain.EbookFilePart
 import io.github.debridread.domain.EbookFormat
 import io.github.debridread.domain.OpeningProgress
+import io.github.debridread.domain.RecommendationFeed
 import io.github.debridread.domain.SearchItem
 import io.github.debridread.domain.SearchSourceProgress
 import io.github.debridread.domain.SourceType
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +35,8 @@ data class SearchUiState(
     val results: List<SearchItem> = emptyList(),
     val sources: List<SearchSourceProgress> = emptyList(),
     val warnings: List<String> = emptyList(),
+    val recommendations: RecommendationFeed = RecommendationFeed(),
+    val loadingRecommendations: Boolean = false,
     val activeItemId: String? = null,
     val openingProgress: OpeningProgress? = null,
     val actionError: String? = null,
@@ -49,6 +53,31 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     private var searchJob: Job? = null
     private var openJob: Job? = null
+    private var recJob: Job? = null
+
+    init {
+        loadRecommendations(forceRefresh = false)
+    }
+
+    fun loadRecommendations(forceRefresh: Boolean = false) {
+        recJob?.cancel()
+        recJob = viewModelScope.launch {
+            _state.update { it.copy(loadingRecommendations = true) }
+            try {
+                val feed = withContext(Dispatchers.IO) {
+                    val books = app.library.booksWithProgress.first()
+                    val times = app.library.readingTimeByBook()
+                    app.recommendations.recommend(books, times, forceRefresh = forceRefresh)
+                }
+                _state.update { it.copy(recommendations = feed, loadingRecommendations = false) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (t: Throwable) {
+                Log.w("DebridRead", "Recommendations failed", t)
+                _state.update { it.copy(loadingRecommendations = false) }
+            }
+        }
+    }
 
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }

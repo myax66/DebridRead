@@ -9,11 +9,13 @@ import io.github.debridread.DebridReadApplication
 import io.github.debridread.data.BookWithProgress
 import io.github.debridread.domain.EbookFilePart
 import io.github.debridread.domain.OpeningProgress
+import io.github.debridread.domain.RecommendationFeed
 import io.github.debridread.domain.ResolverItem
 import io.github.debridread.domain.ShelfStatus
 import io.github.debridread.domain.SourceType
 import io.github.debridread.network.AllDebridClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LibraryFilter(val label: String) {
     ALL("Tous"),
@@ -45,6 +48,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val books: StateFlow<List<BookWithProgress>> = app.library.booksWithProgress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _recommendations = MutableStateFlow(RecommendationFeed())
+    val recommendations: StateFlow<RecommendationFeed> = _recommendations.asStateFlow()
+
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
@@ -52,6 +58,37 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val magnetState: StateFlow<MagnetJobState> = _magnetState.asStateFlow()
 
     private var activeJob: Job? = null
+    private var recJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            books.collect { list ->
+                if (list.isNotEmpty()) {
+                    refreshRecommendations(list, forceRefresh = false)
+                }
+            }
+        }
+    }
+
+    fun refreshRecommendations(
+        snapshot: List<BookWithProgress> = books.value,
+        forceRefresh: Boolean = true,
+    ) {
+        recJob?.cancel()
+        recJob = viewModelScope.launch {
+            try {
+                val feed = withContext(Dispatchers.IO) {
+                    val times = app.library.readingTimeByBook()
+                    app.recommendations.recommend(snapshot, times, forceRefresh = forceRefresh, maxItems = 10)
+                }
+                _recommendations.value = feed
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (t: Throwable) {
+                Log.w("DebridRead", "Library recommendations failed", t)
+            }
+        }
+    }
 
     fun clearNotice() {
         _notice.value = null

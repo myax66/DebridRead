@@ -8,6 +8,7 @@ import io.github.debridread.data.PreferencesRepository
 import io.github.debridread.data.RoomMagnetRegistry
 import io.github.debridread.network.CatalogClient
 import io.github.debridread.network.DownloadManager
+import io.github.debridread.network.RecommendationEngine
 import io.github.debridread.network.StandaloneConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,8 @@ class DebridReadApplication : Application() {
         private set
     lateinit var catalog: CatalogClient
         private set
+    lateinit var recommendations: RecommendationEngine
+        private set
 
     private val _config = MutableStateFlow(StandaloneConfig())
     val config: StateFlow<StandaloneConfig> = _config.asStateFlow()
@@ -41,6 +44,7 @@ class DebridReadApplication : Application() {
         magnetRegistry = RoomMagnetRegistry(database.magnetRegistry())
         downloads = DownloadManager(this)
         catalog = CatalogClient()
+        recommendations = RecommendationEngine(catalog)
         _config.value = connectionStore.read()
     }
 

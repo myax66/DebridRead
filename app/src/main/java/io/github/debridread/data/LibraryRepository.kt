@@ -72,6 +72,9 @@ class LibraryRepository(
 
     suspend fun totalReadingTimeMs(bookId: String): Long = database.readingSessions().totalDurationForBook(bookId)
 
+    suspend fun readingTimeByBook(): Map<String, Long> =
+        database.readingSessions().totalDurationByBook().associate { it.bookId to it.totalMs }
+
     suspend fun updateRating(bookId: String, rating: Int) {
         database.books().updateRating(bookId, rating.coerceIn(0, 5))
     }

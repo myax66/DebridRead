@@ -118,6 +118,66 @@ class CatalogClient(private val http: DirectTransport = DirectHttp) {
         return out.take(8)
     }
 
+    data class CatalogCandidate(
+        val title: String,
+        val author: String?,
+        val genres: List<String>,
+        val description: String?,
+        val coverUrl: String?,
+        val year: Int?,
+        val language: String?,
+    )
+
+    /** Retrieves rich book candidates from Google Books (with Open Library fallback) for recommendation scoring. */
+    suspend fun searchCandidates(
+        query: String,
+        language: String? = null,
+        maxResults: Int = 10,
+    ): List<CatalogCandidate> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return emptyList()
+        val out = mutableListOf<CatalogCandidate>()
+        val gbItems = optional { searchGoogleBooksRaw(trimmed, language, maxResults = maxResults) }.orEmpty()
+        gbItems.forEach { info ->
+            val vTitle = info.str("title") ?: return@forEach
+            val authors = stringList(info, "authors").joinToString(", ").takeIf { it.isNotBlank() }
+            val categories = stringList(info, "categories")
+            val cover = (info["imageLinks"] as? JsonObject)
+                ?.let { it.str("thumbnail") ?: it.str("smallThumbnail") }
+                ?.replace("http://", "https://")
+            val year = info.str("publishedDate")?.take(4)?.toIntOrNull()
+            val lang = info.str("language")?.take(2)?.lowercase()
+            out += CatalogCandidate(
+                title = vTitle,
+                author = authors,
+                genres = categories,
+                description = info.str("description"),
+                coverUrl = cover,
+                year = year,
+                language = lang,
+            )
+        }
+        if (out.size < 4) {
+            val cleaned = trimmed.removePrefix("subject:").removePrefix("inauthor:").trim()
+            val olItems = optional { searchOpenLibrary(cleaned, limit = maxResults.coerceAtMost(8)) }.orEmpty()
+            olItems.forEach { doc ->
+                val vTitle = doc.title ?: return@forEach
+                val norm = ReleaseName.normalizeForMatch(vTitle)
+                if (out.any { ReleaseName.normalizeForMatch(it.title) == norm }) return@forEach
+                out += CatalogCandidate(
+                    title = vTitle,
+                    author = doc.author,
+                    genres = doc.similarQueries.ifEmpty { listOfNotNull(doc.genre) },
+                    description = doc.description,
+                    coverUrl = doc.coverUrl,
+                    year = doc.publicationYear,
+                    language = null,
+                )
+            }
+        }
+        return out
+    }
+
     private suspend fun fetchMeta(title: String, author: String?, language: String?): CachedMeta? {
         val query = listOfNotNull(title, author).joinToString(" ").trim()
         if (query.isBlank()) return null

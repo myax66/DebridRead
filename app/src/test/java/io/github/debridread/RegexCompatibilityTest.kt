@@ -7,6 +7,7 @@ import io.github.debridread.network.DirectFailure
 import io.github.debridread.network.DirectRequest
 import io.github.debridread.network.DirectResponse
 import io.github.debridread.network.DirectTransport
+import io.github.debridread.network.RecommendationEngine
 import io.github.debridread.network.SearchEngine
 import io.github.debridread.network.StandaloneConfig
 import io.github.debridread.network.TorznabIndexerConfig
@@ -34,6 +35,7 @@ class RegexCompatibilityTest {
             TextBookParser,
             TtsTextSplitter,
             DictionaryClient.Companion,
+            RecommendationEngine.Companion,
         )
         val checked = mutableListOf<String>()
 

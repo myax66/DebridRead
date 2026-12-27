@@ -277,3 +277,23 @@ data class BookSearchHit(
     val chapterTitle: String,
     val snippet: String,
 )
+
+data class BookRecommendation(
+    val title: String,
+    val author: String? = null,
+    val genre: String? = null,
+    val description: String? = null,
+    val coverUrl: String? = null,
+    val year: Int? = null,
+    val language: String? = null,
+    val score: Double = 0.0,
+    val reason: String,
+    val searchQuery: String = listOfNotNull(title, author).joinToString(" ").trim(),
+)
+
+data class RecommendationFeed(
+    val items: List<BookRecommendation> = emptyList(),
+    val topGenres: List<String> = emptyList(),
+    val topAuthors: List<String> = emptyList(),
+    val isPersonalized: Boolean = false,
+)

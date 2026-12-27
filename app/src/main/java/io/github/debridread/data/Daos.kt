@@ -154,6 +154,11 @@ interface HighlightDao {
     suspend fun deleteById(id: String)
 }
 
+data class BookReadingTime(
+    val bookId: String,
+    val totalMs: Long,
+)
+
 @Dao
 interface ReadingSessionDao {
     @Insert
@@ -164,4 +169,7 @@ interface ReadingSessionDao {
 
     @Query("SELECT COALESCE(SUM(durationMs), 0) FROM reading_sessions")
     suspend fun totalDurationAll(): Long
+
+    @Query("SELECT bookId, COALESCE(SUM(durationMs), 0) AS totalMs FROM reading_sessions GROUP BY bookId")
+    suspend fun totalDurationByBook(): List<BookReadingTime>
 }

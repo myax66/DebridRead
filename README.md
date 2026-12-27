@@ -22,7 +22,8 @@ Inspirée du concept de [DebridBooks](https://github.com/lonode/DebridBooks) et 
 - Importation locale via le sélecteur Android (SAF) avec déduplication automatique.
 - Sauvegarde / restauration JSON (v2, compatible avec les exports v1) sans inclure aucune clé API.
 
-### 🔎 Recherche multi-sources & AllDebrid
+### 🔎 Recherche multi-sources, recommandations & AllDebrid
+- **Algorithme de recommandation local** combinant profil de goûts (auteurs, genres, mots-clés, langue), signaux de lecture (notes, favoris, avancement, temps de lecture, fraîcheur, retour négatif sur les notes 1–2★), diversité par auteur et explications en français (*« Pour vous »* dans Bibliothèque et *« Recommandé pour vous »* dans Recherche, avec mode découverte au démarrage à froid).
 - **Project Gutenberg (Gutendex)** intégré nativement pour les classiques du domaine public.
 - Fournisseurs francophones Torznab préconfigurés : **C411**, **YggReborn (YG)** et **V3X**.
 - Prise en charge de vos propres indexeurs **Torznab / Jackett / Prowlarr**.
@@ -50,7 +51,7 @@ Inspirée du concept de [DebridBooks](https://github.com/lonode/DebridBooks) et 
 2. Téléchargez le fichier `app-debug.apk` de la dernière version (`v1.0.0`).
 3. Autorisez l'installation depuis des sources inconnues si demandé par Android, puis installez l'APK.
 
-> **Note** : La synthèse vocale (TTS) utilise les voix hors ligne installées sur votre appareil. La recherche dans le dictionnaire et l'enrichissement des couvertures nécessitent une connexion Internet.
+> **Note** : La synthèse vocale (TTS) utilise les voix hors ligne installées sur votre appareil. La recherche dans le dictionnaire, les recommandations et l'enrichissement des couvertures nécessitent une connexion Internet.
 
 ---
 
@@ -72,7 +73,7 @@ L'APK est généré dans `app/build/outputs/apk/debug/app-debug.apk`.
 ```bash
 ./gradlew testDebugUnitTest lintDebug --no-daemon
 ```
-Le projet inclut **42 tests unitaires** couvrant le client AllDebrid, les indexeurs Torznab/fournisseurs intégrés, les parseurs EPUB/archives, les regex compatibles ICU4C, la base Room v2 (migrations, cascade, sauvegarde/restauration, doublons), l'export Markdown, le dictionnaire et le découpage TTS.
+Le projet inclut **45 tests unitaires** couvrant le client AllDebrid, les indexeurs Torznab/fournisseurs intégrés, le moteur de recommandation, les parseurs EPUB/archives, les regex compatibles ICU4C, la base Room v2 (migrations, cascade, sauvegarde/restauration, doublons), l'export Markdown, le dictionnaire et le découpage TTS.
 
 ---
 

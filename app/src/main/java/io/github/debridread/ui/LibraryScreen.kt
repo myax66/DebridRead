@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AddLink
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.debridread.data.AppPreferences
 import io.github.debridread.data.BookWithProgress
+import io.github.debridread.domain.BookRecommendation
 import io.github.debridread.domain.EbookFormat
 import io.github.debridread.domain.LibraryLayout
 import io.github.debridread.domain.LibrarySort
@@ -89,6 +91,7 @@ fun LibraryScreen(
     onGoToSettings: () -> Unit,
 ) {
     val allBooks by model.books.collectAsStateWithLifecycle()
+    val recommendations by model.recommendations.collectAsStateWithLifecycle()
     val magnetState by model.magnetState.collectAsStateWithLifecycle()
 
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
@@ -332,6 +335,14 @@ fun LibraryScreen(
                             )
                         }
                     }
+                    if (recommendations.items.isNotEmpty() && filter == LibraryFilter.ALL && searchQuery.isBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LibraryRecommendationsCarousel(
+                                items = recommendations.items,
+                                onSelect = { rec -> onGoToSearch(rec.searchQuery) },
+                            )
+                        }
+                    }
                     items(filteredBooks, key = { it.book.id }) { item ->
                         BookGridCard(
                             item = item,
@@ -358,6 +369,14 @@ fun LibraryScreen(
                                 item = heroBook,
                                 onRead = { onOpenBook(heroBook.book.id) },
                                 onDetails = { selectedBook = heroBook },
+                            )
+                        }
+                    }
+                    if (recommendations.items.isNotEmpty() && filter == LibraryFilter.ALL && searchQuery.isBlank()) {
+                        item {
+                            LibraryRecommendationsCarousel(
+                                items = recommendations.items,
+                                onSelect = { rec -> onGoToSearch(rec.searchQuery) },
                             )
                         }
                     }
@@ -831,4 +850,60 @@ private fun AddMagnetDialog(
             TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
+}
+
+@Composable
+private fun LibraryRecommendationsCarousel(
+    items: List<BookRecommendation>,
+    onSelect: (BookRecommendation) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                "Pour vous",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items) { rec ->
+                Column(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .clickable { onSelect(rec) },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    BookCover(
+                        localCoverPath = null,
+                        coverUrl = rec.coverUrl,
+                        title = rec.title,
+                        modifier = Modifier.size(width = 104.dp, height = 148.dp),
+                    )
+                    Text(
+                        rec.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        rec.reason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
 }
