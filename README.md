@@ -20,7 +20,7 @@ Inspirée du concept de [DebridBooks](https://github.com/lonode/DebridBooks) et 
 - Détection automatique et suppression des **doublons** en un clic (en conservant la copie la plus avancée).
 - Actions rapides sur chaque livre via menu **`⋮`** ou **appui long** (*Lire*, *Détails*, *Favori*, *Supprimer*).
 - Importation locale via le sélecteur Android (SAF) avec déduplication automatique.
-- Sauvegarde / restauration JSON (v2, compatible avec les exports v1) sans inclure aucune clé API.
+- Sauvegarde / restauration JSON complète (**v3**, compatible v1/v2) : bibliothèque, progressions, marque-pages, surlignages, temps de lecture, paramètres d'apparence/lecteur et (au choix) clés API et indexeurs.
 
 ### 🔎 Recherche multi-sources, recommandations & AllDebrid
 - **Algorithme de recommandation local** combinant profil de goûts (auteurs, genres, mots-clés, langue), signaux de lecture (notes, favoris, avancement, temps de lecture, fraîcheur, retour négatif sur les notes 1–2★), diversité par auteur et explications en français (*« Pour vous »* dans Bibliothèque et *« Recommandé pour vous »* dans Recherche, avec mode découverte au démarrage à froid).

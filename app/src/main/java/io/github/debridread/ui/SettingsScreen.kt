@@ -99,10 +99,12 @@ fun SettingsScreen(
     var prowlarrUrl by remember(config.prowlarrUrl) { mutableStateOf(config.prowlarrUrl) }
     var prowlarrKey by remember(config.prowlarrApiKey) { mutableStateOf(config.prowlarrApiKey) }
 
+    var includeSecretsInBackup by remember { mutableStateOf(true) }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri != null) model.exportBackup(uri)
+        if (uri != null) model.exportBackup(uri, includeSecrets = includeSecretsInBackup)
     }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -456,10 +458,30 @@ fun SettingsScreen(
         // Backup
         SettingsCard("Sauvegarde & restauration") {
             Text(
-                "Exporte votre bibliothèque, progressions et marque-pages au format JSON (sans aucune clé API).",
+                "Exporte votre bibliothèque, progressions, marque-pages, surlignages, temps de lecture, paramètres d'apparence/lecteur et (au choix) vos clés API et indexeurs.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Inclure les clés API et indexeurs", style = MaterialTheme.typography.labelLarge)
+                    if (includeSecretsInBackup) {
+                        Text(
+                            "Conservez ce fichier en lieu sûr : il contient vos clés AllDebrid et fournisseurs.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                Switch(
+                    checked = includeSecretsInBackup,
+                    onCheckedChange = { includeSecretsInBackup = it },
+                )
+            }
             if (status.backupMessage != null) {
                 Text(status.backupMessage!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }

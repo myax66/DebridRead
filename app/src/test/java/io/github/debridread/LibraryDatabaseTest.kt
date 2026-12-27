@@ -82,7 +82,7 @@ class LibraryDatabaseTest {
 
         val exported = LibraryBackup.exportJson(db)
         assertFalse(exported.contains("apiKey", ignoreCase = true))
-        assertTrue(exported.contains("\"version\": 2"))
+        assertTrue(exported.contains("\"version\": 3"))
 
         db.books().deleteById("b2")
         assertTrue(db.bookmarks().getForBook("b2").isEmpty())
@@ -93,8 +93,68 @@ class LibraryDatabaseTest {
         assertEquals(1, report.progressImported)
         assertEquals(1, report.bookmarksImported)
         assertEquals(1, report.highlightsImported)
+        assertFalse(report.preferencesRestored)
+        assertFalse(report.configRestored)
         assertNotNull(db.books().getBook("b2"))
         assertEquals("Métaphore centrale", db.highlights().getForBook("b2").single().note)
+    }
+
+    @Test
+    fun fullV3BackupExportsAndRestoresPreferencesConfigAndSessions() = runTest {
+        db.books().upsert(BookEntity(id = "f1", title = "Dune", author = "Frank Herbert", rating = 5, isFavorite = true))
+        db.progress().checkpoint(ReadingProgressEntity("f1", chapterIndex = 4, totalChapters = 12, overallProgress = 0.42f, updatedAt = 9000L))
+        db.readingSessions().insert(
+            io.github.debridread.data.ReadingSessionEntity(bookId = "f1", startedAt = 1000L, durationMs = 45_000L),
+        )
+        val prefs = io.github.debridread.data.AppPreferences(
+            reader = io.github.debridread.domain.ReaderSettings(
+                theme = io.github.debridread.domain.ReaderTheme.SEPIA,
+                fontSizeSp = 21,
+                rtlPageTurn = true,
+            ),
+            dynamicColor = false,
+            accent = io.github.debridread.domain.AppAccent.TEAL,
+        )
+        val config = io.github.debridread.network.StandaloneConfig(
+            allDebridApiKey = "test-alldebrid-key",
+            c411ApiKey = "test-c411-key",
+            yggrebornPasskey = "test-ygg-pass",
+            v3xApiKey = "test-v3x-key",
+            languageFilter = "fr",
+        )
+
+        val exported = LibraryBackup.exportJson(db, preferences = prefs, config = config)
+        assertTrue(exported.contains("\"version\": 3"))
+        assertTrue(exported.contains("test-alldebrid-key"))
+        assertTrue(exported.contains("test-c411-key"))
+        assertTrue(exported.contains("test-ygg-pass"))
+        assertTrue(exported.contains("test-v3x-key"))
+
+        var restoredPrefs: io.github.debridread.data.AppPreferences? = null
+        var restoredConfig: io.github.debridread.network.StandaloneConfig? = null
+
+        // First import into existing DB should deduplicate reading session
+        val reportSameDb = LibraryBackup.importJson(
+            db,
+            exported,
+            onRestorePreferences = { restoredPrefs = it },
+            onRestoreConfig = { restoredConfig = it },
+        )
+        assertEquals(0, reportSameDb.sessionsImported)
+        assertTrue(reportSameDb.preferencesRestored)
+        assertTrue(reportSameDb.configRestored)
+        assertEquals(prefs, restoredPrefs)
+        assertEquals(config.allDebridApiKey, restoredConfig?.allDebridApiKey)
+        assertEquals(config.c411ApiKey, restoredConfig?.c411ApiKey)
+        assertEquals(config.yggrebornPasskey, restoredConfig?.yggrebornPasskey)
+        assertEquals(config.v3xApiKey, restoredConfig?.v3xApiKey)
+
+        // Delete book and re-import to verify session restores cleanly
+        db.books().deleteById("f1")
+        val reportClean = LibraryBackup.importJson(db, exported)
+        assertEquals(1, reportClean.booksImported)
+        assertEquals(1, reportClean.sessionsImported)
+        assertEquals(45_000L, db.readingSessions().totalDurationForBook("f1"))
     }
 
     @Test

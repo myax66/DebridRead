@@ -172,4 +172,7 @@ interface ReadingSessionDao {
 
     @Query("SELECT bookId, COALESCE(SUM(durationMs), 0) AS totalMs FROM reading_sessions GROUP BY bookId")
     suspend fun totalDurationByBook(): List<BookReadingTime>
+
+    @Query("SELECT * FROM reading_sessions")
+    suspend fun getAll(): List<ReadingSessionEntity>
 }

@@ -121,6 +121,7 @@ data class MagnetRegistryEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+@Serializable
 @Entity(
     tableName = "reading_sessions",
     indices = [Index("bookId")],

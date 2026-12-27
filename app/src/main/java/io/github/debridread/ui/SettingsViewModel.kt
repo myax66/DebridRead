@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -211,14 +212,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun exportBackup(uri: Uri) {
+    fun exportBackup(uri: Uri, includeSecrets: Boolean = true) {
         viewModelScope.launch {
             try {
-                val payload = LibraryBackup.exportJson(app.database)
+                val prefs = app.preferences.preferences.first()
+                val payload = LibraryBackup.exportJson(
+                    database = app.database,
+                    preferences = prefs,
+                    config = if (includeSecrets) app.config.value else null,
+                )
                 app.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(payload.toByteArray(Charsets.UTF_8))
                 } ?: error("Impossible d'écrire le fichier de sauvegarde.")
-                _status.update { it.copy(backupMessage = "Sauvegarde exportée avec succès (sans clés API).") }
+                val msg = if (includeSecrets) {
+                    "Sauvegarde complète exportée (bibliothèque, paramètres et clés API)."
+                } else {
+                    "Sauvegarde exportée (bibliothèque et paramètres, sans clés API)."
+                }
+                _status.update { it.copy(backupMessage = msg) }
             } catch (e: Exception) {
                 _status.update { it.copy(backupMessage = "Erreur d'export : ${e.message}") }
             }
@@ -231,10 +242,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val raw = app.contentResolver.openInputStream(uri)?.use {
                     it.readBytes().toString(Charsets.UTF_8)
                 } ?: error("Impossible de lire le fichier de sauvegarde.")
-                val report = LibraryBackup.importJson(app.database, raw)
+                val report = LibraryBackup.importJson(
+                    database = app.database,
+                    raw = raw,
+                    onRestorePreferences = { app.preferences.replaceAll(it) },
+                    onRestoreConfig = { app.updateConfig(it) },
+                )
+                val extras = buildList {
+                    if (report.preferencesRestored) add("paramètres")
+                    if (report.configRestored) add("clés API & indexeurs")
+                }
+                val suffix = if (extras.isNotEmpty()) ", ${extras.joinToString(", ")}" else ""
                 _status.update {
                     it.copy(
-                        backupMessage = "Import réussi : ${report.booksImported} livre(s), ${report.progressImported} progression(s), ${report.bookmarksImported} marque-page(s).",
+                        backupMessage = "Import réussi : ${report.booksImported} livre(s), ${report.progressImported} progression(s), ${report.bookmarksImported} marque-page(s), ${report.highlightsImported} note(s), ${report.sessionsImported} session(s)$suffix.",
                     )
                 }
             } catch (e: Exception) {

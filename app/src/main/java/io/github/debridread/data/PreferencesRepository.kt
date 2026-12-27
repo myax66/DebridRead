@@ -20,9 +20,11 @@ import io.github.debridread.domain.ReaderTheme
 import io.github.debridread.domain.TextAlignMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "debridread_prefs")
 
+@Serializable
 data class AppPreferences(
     val reader: ReaderSettings = ReaderSettings(),
     val accent: AppAccent = AppAccent.PURPLE,
@@ -146,5 +148,37 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setCachedOnlySearch(enabled: Boolean) {
         context.dataStore.edit { it[Keys.cachedOnlySearch] = enabled }
+    }
+
+    suspend fun replaceAll(next: AppPreferences) {
+        val r = next.reader
+        context.dataStore.edit { prefs ->
+            prefs[Keys.readerTheme] = r.theme.name
+            prefs[Keys.readerFont] = r.font.name
+            prefs[Keys.readerFontSize] = r.fontSizeSp.coerceIn(12, 32)
+            prefs[Keys.readerFontWeight] = r.fontWeight.coerceIn(400, 600)
+            prefs[Keys.readerLineHeight] = r.lineHeight.coerceIn(1.1f, 2.4f)
+            prefs[Keys.readerParagraphSpacing] = r.paragraphSpacingPx.coerceIn(0, 28)
+            prefs[Keys.readerLetterSpacing] = r.letterSpacingPx.coerceIn(-0.5f, 2.5f)
+            prefs[Keys.readerMargin] = r.horizontalMarginDp.coerceIn(8, 48)
+            prefs[Keys.readerTextAlign] = r.textAlign.name
+            prefs[Keys.readerMode] = r.mode.name
+            prefs[Keys.readerBrightness] = if (r.brightness < 0f) -1f else r.brightness.coerceIn(0.05f, 1.0f)
+            prefs[Keys.readerShowFooter] = r.showStatusFooter
+            prefs[Keys.readerShowHeader] = r.showHeaderTitle
+            prefs[Keys.readerVolumeKeys] = r.volumeKeysTurnPages
+            prefs[Keys.readerTapZones] = r.tapZonesEnabled
+            prefs[Keys.readerRtlPageTurn] = r.rtlPageTurn
+            prefs[Keys.readerTextIndent] = r.textIndent
+            prefs[Keys.readerHyphenation] = r.hyphenation
+            prefs[Keys.pdfInvertDark] = r.pdfInvertDark
+            prefs[Keys.keepScreenOn] = r.keepScreenOn
+            prefs[Keys.accent] = next.accent.name
+            prefs[Keys.themeMode] = next.themeMode.name
+            prefs[Keys.dynamicColor] = next.dynamicColor
+            prefs[Keys.libraryLayout] = next.libraryLayout.name
+            prefs[Keys.librarySort] = next.librarySort.name
+            prefs[Keys.cachedOnlySearch] = next.cachedOnlySearch
+        }
     }
 }
