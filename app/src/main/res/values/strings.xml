@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DebridRead</string>
+    <string name="tab_library">Bibliothèque</string>
+    <string name="tab_search">Recherche</string>
+    <string name="tab_reader">Lecture</string>
+    <string name="tab_settings">Réglages</string>
+    <string name="about_legal_notice">DebridRead est une application autonome sans serveur destinée aux œuvres du domaine public, aux contenus sous licence libre et aux fichiers que vous êtes autorisé(e) à consulter et télécharger. Aucun livre ni identifiant n\'est inclus dans l\'application. Veuillez respecter le droit d\'auteur et les conditions d\'utilisation des services configurés.</string>
+</resources>
