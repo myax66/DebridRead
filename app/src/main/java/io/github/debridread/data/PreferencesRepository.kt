@@ -27,6 +27,7 @@ data class AppPreferences(
     val reader: ReaderSettings = ReaderSettings(),
     val accent: AppAccent = AppAccent.PURPLE,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
     val libraryLayout: LibraryLayout = LibraryLayout.GRID,
     val librarySort: LibrarySort = LibrarySort.RECENT,
     val cachedOnlySearch: Boolean = false,
@@ -56,6 +57,7 @@ class PreferencesRepository(private val context: Context) {
         val keepScreenOn = booleanPreferencesKey("keep_screen_on")
         val accent = stringPreferencesKey("app_accent")
         val themeMode = stringPreferencesKey("app_theme_mode")
+        val dynamicColor = booleanPreferencesKey("app_dynamic_color")
         val libraryLayout = stringPreferencesKey("library_layout")
         val librarySort = stringPreferencesKey("library_sort")
         val cachedOnlySearch = booleanPreferencesKey("cached_only_search")
@@ -89,6 +91,7 @@ class PreferencesRepository(private val context: Context) {
             reader = readReaderSettings(prefs),
             accent = prefs[Keys.accent]?.let { runCatching { AppAccent.valueOf(it) }.getOrNull() } ?: AppAccent.PURPLE,
             themeMode = prefs[Keys.themeMode]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.SYSTEM,
+            dynamicColor = prefs[Keys.dynamicColor] ?: true,
             libraryLayout = prefs[Keys.libraryLayout]?.let { runCatching { LibraryLayout.valueOf(it) }.getOrNull() } ?: LibraryLayout.GRID,
             librarySort = prefs[Keys.librarySort]?.let { runCatching { LibrarySort.valueOf(it) }.getOrNull() } ?: LibrarySort.RECENT,
             cachedOnlySearch = prefs[Keys.cachedOnlySearch] ?: false,
@@ -127,6 +130,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { it[Keys.themeMode] = mode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.dynamicColor] = enabled }
     }
 
     suspend fun setLibraryLayout(layout: LibraryLayout) {

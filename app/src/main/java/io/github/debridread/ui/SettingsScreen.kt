@@ -1,5 +1,6 @@
 package io.github.debridread.ui
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,7 @@ fun SettingsScreen(
     prefs: AppPreferences,
     onAccentChange: (AppAccent) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit = {},
 ) {
     val config by model.config.collectAsStateWithLifecycle()
     val status by model.status.collectAsStateWithLifecycle()
@@ -417,14 +419,36 @@ fun SettingsScreen(
                     )
                 }
             }
-            Text("Couleur d'accentuation", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppAccent.entries.forEach { accent ->
-                    FilterChip(
-                        selected = prefs.accent == accent,
-                        onClick = { onAccentChange(accent) },
-                        label = { Text(accent.label) },
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Couleurs dynamiques du système", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "Adapte automatiquement l'interface aux couleurs Material You de votre appareil Android.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = prefs.dynamicColor,
+                        onCheckedChange = onDynamicColorChange,
                     )
+                }
+            }
+            if (!prefs.dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                Text("Couleur d'accentuation", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppAccent.entries.forEach { accent ->
+                        FilterChip(
+                            selected = prefs.accent == accent,
+                            onClick = { onAccentChange(accent) },
+                            label = { Text(accent.label) },
+                        )
+                    }
                 }
             }
         }

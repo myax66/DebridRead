@@ -98,7 +98,11 @@ fun DebridReadApp(
         activeTab = MainTab.LIBRARY
     }
 
-    DebridReadTheme(accent = prefs.accent, themeMode = prefs.themeMode) {
+    DebridReadTheme(
+        accent = prefs.accent,
+        themeMode = prefs.themeMode,
+        dynamicColor = prefs.dynamicColor,
+    ) {
         val hideChromeInReader = activeTab == MainTab.READER && readerState.isActive && !readerState.showChrome
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -176,6 +180,7 @@ fun DebridReadApp(
                         prefs = prefs,
                         onAccentChange = { a -> scope.launch { app.preferences.setAccent(a) } },
                         onThemeModeChange = { m -> scope.launch { app.preferences.setThemeMode(m) } },
+                        onDynamicColorChange = { d -> scope.launch { app.preferences.setDynamicColor(d) } },
                     )
                 }
             }
