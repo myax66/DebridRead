@@ -77,9 +77,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         recJob?.cancel()
         recJob = viewModelScope.launch {
             try {
+                val langOverride = app.config.value.languageFilter.takeIf { it == "fr" || it == "en" }
                 val feed = withContext(Dispatchers.IO) {
                     val times = app.library.readingTimeByBook()
-                    app.recommendations.recommend(snapshot, times, forceRefresh = forceRefresh, maxItems = 10)
+                    app.recommendations.recommend(
+                        books = snapshot,
+                        readingTimeMsByBook = times,
+                        preferredLanguageOverride = langOverride,
+                        forceRefresh = forceRefresh,
+                        maxItems = 10,
+                    )
                 }
                 _recommendations.value = feed
             } catch (cancel: CancellationException) {

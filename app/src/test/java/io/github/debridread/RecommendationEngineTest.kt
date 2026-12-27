@@ -41,7 +41,7 @@ class RecommendationEngineTest {
                     id = "b2",
                     title = "Mauvais roman oublié",
                     author = "Auteur Rejeté",
-                    genre = "Horreur",
+                    genre = "Horror",
                     language = "fr",
                     rating = 1,
                     isFavorite = false,
@@ -58,7 +58,8 @@ class RecommendationEngineTest {
         assertEquals("fr", profile.preferredLanguage)
         assertTrue("Expected positive weight for Jules Verne", (profile.authorWeights["jules verne"] ?: 0.0) > 8.0)
         assertTrue("Expected negative weight for Auteur Rejeté", (profile.authorWeights["auteur rejete"] ?: 0.0) < 0.0)
-        assertTrue("Expected negative weight for Horreur", (profile.genreWeights["horreur"] ?: 0.0) < 0.0)
+        assertTrue("Expected canonical French genre key", profile.genreWeights.containsKey("science fiction"))
+        assertTrue("Expected canonical negative genre", (profile.genreWeights["fantastique horreur"] ?: 0.0) < 0.0)
         assertTrue(profile.ownedNormalizedTitles.contains("vingt mille lieues sous les mers"))
         assertTrue(profile.keywordWeights.containsKey("exploration") || profile.keywordWeights.containsKey("capitaine"))
     }
@@ -71,7 +72,7 @@ class RecommendationEngineTest {
                     id = "b1",
                     title = "Vingt mille lieues sous les mers",
                     author = "Jules Verne",
-                    genre = "Aventure",
+                    genre = "Adventure",
                     language = "fr",
                     description = "Voyage extraordinaire sous les océans.",
                     rating = 5,
@@ -83,9 +84,9 @@ class RecommendationEngineTest {
         )
         val profile = RecommendationEngine.buildTasteProfile(books, mapOf("b1" to 60L * 60_000L))
         val candidates = listOf(
-            // Already owned -> must be excluded
+            // Already owned (subtitle variant) -> must be excluded
             CatalogClient.CatalogCandidate(
-                title = "Vingt mille lieues sous les mers",
+                title = "Vingt mille lieues sous les mers : Édition intégrale (Classique)",
                 author = "Jules Verne",
                 genres = listOf("Aventure"),
                 description = "Classique",
@@ -93,7 +94,37 @@ class RecommendationEngineTest {
                 year = 1870,
                 language = "fr",
             ),
-            // Three books by Jules Verne -> max 2 should remain due to diversity cap
+            // Wrong explicit language -> must be excluded
+            CatalogClient.CatalogCandidate(
+                title = "Journey to the Center of the Earth",
+                author = "Jules Verne",
+                genres = listOf("Adventure"),
+                description = "English edition.",
+                coverUrl = "https://img/en.jpg",
+                year = 1864,
+                language = "en",
+            ),
+            // Missing explicit language but English title -> must be excluded for FR profile
+            CatalogClient.CatalogCandidate(
+                title = "The Mysterious Island",
+                author = "Jules Verne",
+                genres = listOf("Adventure"),
+                description = null,
+                coverUrl = null,
+                year = 1875,
+                language = null,
+            ),
+            // Noise study guide -> must be excluded
+            CatalogClient.CatalogCandidate(
+                title = "Fiche de lecture - L'Île mystérieuse",
+                author = "Collectif",
+                genres = listOf("Aventure"),
+                description = "Résumé complet.",
+                coverUrl = null,
+                year = 2020,
+                language = "fr",
+            ),
+            // Three valid French books by Jules Verne -> max 2 due to diversity cap
             CatalogClient.CatalogCandidate(
                 title = "L'Île mystérieuse",
                 author = "Jules Verne",
@@ -125,7 +156,7 @@ class RecommendationEngineTest {
             CatalogClient.CatalogCandidate(
                 title = "Les Trois Mousquetaires",
                 author = "Alexandre Dumas",
-                genres = listOf("Aventure"),
+                genres = listOf("Adventure"),
                 description = "Roman de cape et d'épée.",
                 coverUrl = "https://img/dumas.jpg",
                 year = 1844,
@@ -134,7 +165,10 @@ class RecommendationEngineTest {
         )
 
         val ranked = RecommendationEngine.scoreAndRank(profile, candidates, maxItems = 10, maxPerAuthor = 2)
-        assertFalse(ranked.any { it.title == "Vingt mille lieues sous les mers" })
+        assertFalse(ranked.any { it.title.startsWith("Vingt mille lieues") })
+        assertFalse(ranked.any { it.title.contains("Center of the Earth") })
+        assertFalse(ranked.any { it.title.contains("Mysterious Island") })
+        assertFalse(ranked.any { it.title.startsWith("Fiche de lecture") })
         assertEquals(2, ranked.count { it.author == "Jules Verne" })
         assertTrue(ranked.any { it.author == "Alexandre Dumas" })
         assertTrue(ranked.first().reason.contains("Jules Verne"))
@@ -143,35 +177,104 @@ class RecommendationEngineTest {
     }
 
     @Test
+    fun singleFrenchBookAlwaysGetsRichFrenchRecommendations() = runTest {
+        // Transport returns only English or empty results
+        val badTransport = object : DirectTransport {
+            override suspend fun execute(request: DirectRequest): DirectResponse {
+                val url = request.url
+                return if (url.contains("itunes.apple.com")) {
+                    DirectResponse(
+                        200,
+                        """{"resultCount":0,"results":[]}""".toByteArray(Charsets.UTF_8),
+                    )
+                } else {
+                    DirectResponse(
+                        200,
+                        """
+                        {
+                          "items": [
+                            {
+                              "volumeInfo": {
+                                "title": "The Wrong Language Book",
+                                "authors": ["English Author"],
+                                "language": "en"
+                              }
+                            }
+                          ]
+                        }
+                        """.trimIndent().toByteArray(Charsets.UTF_8),
+                    )
+                }
+            }
+        }
+        val engine = RecommendationEngine(CatalogClient(badTransport))
+        val singleBook = listOf(
+            BookWithProgress(
+                book = BookEntity(
+                    id = "fr1",
+                    title = "L'Étranger",
+                    author = "Albert Camus",
+                    language = null, // test automatic FR detection from accents
+                    genre = null,
+                ),
+            ),
+        )
+        val feed = engine.recommend(singleBook, emptyMap(), forceRefresh = true, maxItems = 10)
+        assertTrue(feed.isPersonalized)
+        assertTrue("Expected >= 6 French recommendations, got ${feed.items.size}", feed.items.size >= 6)
+        assertTrue(feed.items.all { it.language == "fr" })
+        assertFalse(feed.items.any { it.title == "The Wrong Language Book" })
+        assertFalse(feed.items.any { it.title == "L'Étranger" })
+    }
+
+    @Test
+    fun buildSearchQueryCleansSubtitlesAndEditionNoise() {
+        assertEquals(
+            "Fondation Asimov",
+            RecommendationEngine.buildSearchQuery("Fondation : Le Cycle de Fondation (Tome 1)", "Isaac Asimov"),
+        )
+        assertEquals(
+            "Le Problème à trois corps",
+            RecommendationEngine.buildSearchQuery("Le Problème à trois corps (Édition brochée)", "Liu Cixin"),
+        )
+        assertEquals(
+            "Dune Herbert",
+            RecommendationEngine.buildSearchQuery("Dune [EPUB]", "Frank Herbert"),
+        )
+    }
+
+    @Test
     fun recommendEndToEndWithMockTransport() = runTest {
         val mockTransport = object : DirectTransport {
             override suspend fun execute(request: DirectRequest): DirectResponse {
-                val json = """
+                val url = request.url
+                val json = if (url.contains("itunes.apple.com")) {
+                    """
                     {
-                      "items": [
+                      "resultCount": 2,
+                      "results": [
                         {
-                          "volumeInfo": {
-                            "title": "Les Misérables",
-                            "authors": ["Victor Hugo"],
-                            "categories": ["Fiction"],
-                            "description": "Un chef-d'œuvre français.",
-                            "publishedDate": "1862",
-                            "language": "fr",
-                            "imageLinks": {"thumbnail": "http://books.example/miserables.jpg"}
-                          }
+                          "trackName": "Les Misérables",
+                          "artistName": "Victor Hugo",
+                          "genres": ["Classiques", "Livres"],
+                          "description": "<p>Un chef-d'œuvre français.</p>",
+                          "releaseDate": "1862-01-01T08:00:00Z",
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"
                         },
                         {
-                          "volumeInfo": {
-                            "title": "Notre-Dame de Paris",
-                            "authors": ["Victor Hugo"],
-                            "categories": ["Fiction"],
-                            "publishedDate": "1831",
-                            "language": "fr"
-                          }
+                          "trackName": "Notre-Dame de Paris",
+                          "artistName": "Victor Hugo",
+                          "genres": ["Classiques", "Livres"],
+                          "description": "Roman historique dans le Paris médiéval.",
+                          "releaseDate": "1831-01-01T08:00:00Z",
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100x100bb.jpg"
                         }
                       ]
                     }
-                """.trimIndent()
+                    """.trimIndent()
+                } else {
+                    """{"items":[]}"""
+                }
                 return DirectResponse(200, json.toByteArray(Charsets.UTF_8))
             }
         }
@@ -190,7 +293,7 @@ class RecommendationEngineTest {
                     id = "h1",
                     title = "Les Misérables",
                     author = "Victor Hugo",
-                    genre = "Fiction",
+                    genre = "Classiques",
                     language = "fr",
                     rating = 5,
                     isFavorite = true,

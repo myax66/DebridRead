@@ -56,18 +56,31 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private var recJob: Job? = null
 
     init {
-        loadRecommendations(forceRefresh = false)
+        viewModelScope.launch {
+            app.library.booksWithProgress.collect { books ->
+                loadRecommendations(forceRefresh = false, snapshot = books)
+            }
+        }
     }
 
-    fun loadRecommendations(forceRefresh: Boolean = false) {
+    fun loadRecommendations(
+        forceRefresh: Boolean = false,
+        snapshot: List<io.github.debridread.data.BookWithProgress>? = null,
+    ) {
         recJob?.cancel()
         recJob = viewModelScope.launch {
             _state.update { it.copy(loadingRecommendations = true) }
             try {
+                val langOverride = app.config.value.languageFilter.takeIf { it == "fr" || it == "en" }
                 val feed = withContext(Dispatchers.IO) {
-                    val books = app.library.booksWithProgress.first()
+                    val books = snapshot ?: app.library.booksWithProgress.first()
                     val times = app.library.readingTimeByBook()
-                    app.recommendations.recommend(books, times, forceRefresh = forceRefresh)
+                    app.recommendations.recommend(
+                        books = books,
+                        readingTimeMsByBook = times,
+                        preferredLanguageOverride = langOverride,
+                        forceRefresh = forceRefresh,
+                    )
                 }
                 _state.update { it.copy(recommendations = feed, loadingRecommendations = false) }
             } catch (cancel: CancellationException) {

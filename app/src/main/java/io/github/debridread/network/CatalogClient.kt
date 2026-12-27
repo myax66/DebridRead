@@ -14,8 +14,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import org.jsoup.Jsoup
 
-/** Metadata enrichment & recommendations via Google Books and Open Library (no keys required). */
+/** Metadata enrichment & recommendations via Apple Books, Google Books, Open Library, and Gutendex (no keys required). */
 class CatalogClient(private val http: DirectTransport = DirectHttp) {
 
     private data class CachedMeta(
@@ -73,21 +74,39 @@ class CatalogClient(private val http: DirectTransport = DirectHttp) {
 
         val gb = optional { searchGoogleBooks(query, language, maxResults = 5) }
         val matchGb = gb?.firstOrNull { isGoodMatch(title, it.title) } ?: gb?.firstOrNull()
-        if (matchGb != null && (!matchGb.description.isNullOrBlank() || !matchGb.coverUrl.isNullOrBlank())) {
+        if (matchGb != null && (!matchGb.description.isNullOrBlank() || !matchGb.coverUrl.isNullOrBlank()) && !matchGb.genre.isNullOrBlank()) {
             return matchGb
         }
 
         val ol = optional { searchOpenLibrary(query, limit = 5) }
         val matchOl = ol?.firstOrNull { isGoodMatch(title, it.title) } ?: ol?.firstOrNull()
+        var mergedGenre = matchGb?.genre ?: matchOl?.genre
+        var mergedCover = matchGb?.coverUrl ?: matchOl?.coverUrl
+        var mergedDesc = matchGb?.description ?: matchOl?.description
+        var mergedYear = matchGb?.publicationYear ?: matchOl?.publicationYear
+        var mergedSimilar = (matchGb?.similarQueries.orEmpty() + matchOl?.similarQueries.orEmpty()).distinct().take(4)
+
+        if (mergedGenre.isNullOrBlank() || mergedCover.isNullOrBlank()) {
+            val apple = optional { searchAppleBooks(query, language, limit = 5) }
+            val matchApple = apple?.firstOrNull { isGoodMatch(title, it.title) } ?: apple?.firstOrNull()
+            if (matchApple != null) {
+                mergedGenre = mergedGenre ?: matchApple.genres.firstOrNull()
+                mergedCover = mergedCover ?: matchApple.coverUrl
+                mergedDesc = mergedDesc ?: matchApple.description
+                mergedYear = mergedYear ?: matchApple.year
+                if (mergedSimilar.isEmpty()) mergedSimilar = matchApple.genres.take(2)
+            }
+        }
+
         return BookDetails(
             title = matchGb?.title ?: matchOl?.title ?: title,
             author = matchGb?.author ?: matchOl?.author ?: author,
-            description = matchGb?.description ?: matchOl?.description,
-            genre = matchGb?.genre ?: matchOl?.genre,
-            publicationYear = matchGb?.publicationYear ?: matchOl?.publicationYear,
-            coverUrl = matchGb?.coverUrl ?: matchOl?.coverUrl,
+            description = mergedDesc,
+            genre = mergedGenre,
+            publicationYear = mergedYear,
+            coverUrl = mergedCover,
             isbn = matchGb?.isbn ?: matchOl?.isbn,
-            similarQueries = (matchGb?.similarQueries.orEmpty() + matchOl?.similarQueries.orEmpty()).distinct().take(4),
+            similarQueries = mergedSimilar,
         )
     }
 
@@ -128,7 +147,10 @@ class CatalogClient(private val http: DirectTransport = DirectHttp) {
         val language: String?,
     )
 
-    /** Retrieves rich book candidates from Google Books (with Open Library fallback) for recommendation scoring. */
+    /**
+     * Retrieves rich, language-accurate book candidates from Apple Books (primary),
+     * Google Books (quoted + lang-filtered), and Gutendex (public-domain fallback).
+     */
     suspend fun searchCandidates(
         query: String,
         language: String? = null,
@@ -136,46 +158,156 @@ class CatalogClient(private val http: DirectTransport = DirectHttp) {
     ): List<CatalogCandidate> {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return emptyList()
+        val targetLang = language?.lowercase()?.takeIf { it == "fr" || it == "en" }
+        val plainTerm = trimmed
+            .replace(Regex("(?i)^(?:inauthor|subject):"), "")
+            .trim(' ', '"')
         val out = mutableListOf<CatalogCandidate>()
-        val gbItems = optional { searchGoogleBooksRaw(trimmed, language, maxResults = maxResults) }.orEmpty()
-        gbItems.forEach { info ->
-            val vTitle = info.str("title") ?: return@forEach
-            val authors = stringList(info, "authors").joinToString(", ").takeIf { it.isNotBlank() }
-            val categories = stringList(info, "categories")
-            val cover = (info["imageLinks"] as? JsonObject)
-                ?.let { it.str("thumbnail") ?: it.str("smallThumbnail") }
-                ?.replace("http://", "https://")
-            val year = info.str("publishedDate")?.take(4)?.toIntOrNull()
-            val lang = info.str("language")?.take(2)?.lowercase()
-            out += CatalogCandidate(
-                title = vTitle,
-                author = authors,
-                genres = categories,
-                description = info.str("description"),
-                coverUrl = cover,
-                year = year,
-                language = lang,
-            )
+        val seenNorm = mutableSetOf<String>()
+
+        fun addUnique(item: CatalogCandidate) {
+            if (targetLang != null && !item.language.isNullOrBlank() && !item.language.equals(targetLang, true)) {
+                return
+            }
+            val norm = ReleaseName.normalizeForMatch(item.title)
+            if (norm.isBlank() || norm in seenNorm) return
+            seenNorm += norm
+            out += item
         }
-        if (out.size < 4) {
-            val cleaned = trimmed.removePrefix("subject:").removePrefix("inauthor:").trim()
-            val olItems = optional { searchOpenLibrary(cleaned, limit = maxResults.coerceAtMost(8)) }.orEmpty()
-            olItems.forEach { doc ->
-                val vTitle = doc.title ?: return@forEach
-                val norm = ReleaseName.normalizeForMatch(vTitle)
-                if (out.any { ReleaseName.normalizeForMatch(it.title) == norm }) return@forEach
-                out += CatalogCandidate(
-                    title = vTitle,
-                    author = doc.author,
-                    genres = doc.similarQueries.ifEmpty { listOfNotNull(doc.genre) },
-                    description = doc.description,
-                    coverUrl = doc.coverUrl,
-                    year = doc.publicationYear,
-                    language = null,
+
+        // 1. Apple Books (native FR/US store catalog, clean modern & classic titles)
+        val appleItems = optional { searchAppleBooks(plainTerm, targetLang, limit = maxResults) }.orEmpty()
+        appleItems.forEach(::addUnique)
+
+        // 2. Google Books (with quoted multi-word qualifiers and strict lang filter)
+        if (out.size < maxResults) {
+            val gbQuery = formatGoogleBooksQuery(trimmed)
+            val gbItems = optional { searchGoogleBooksRaw(gbQuery, targetLang, maxResults = maxResults) }.orEmpty()
+            gbItems.forEach { info ->
+                val vTitle = info.str("title") ?: return@forEach
+                val lang = info.str("language")?.take(2)?.lowercase()
+                val authors = stringList(info, "authors").joinToString(", ").takeIf { it.isNotBlank() }
+                val categories = stringList(info, "categories")
+                val cover = (info["imageLinks"] as? JsonObject)
+                    ?.let { it.str("thumbnail") ?: it.str("smallThumbnail") }
+                    ?.replace("http://", "https://")
+                val year = info.str("publishedDate")?.take(4)?.toIntOrNull()
+                addUnique(
+                    CatalogCandidate(
+                        title = vTitle,
+                        author = authors,
+                        genres = categories,
+                        description = info.str("description"),
+                        coverUrl = cover,
+                        year = year,
+                        language = lang,
+                    ),
                 )
             }
         }
+
+        // 3. Gutendex public-domain fallback (always strictly filtered by language)
+        if (out.size < 6) {
+            val gdItems = optional { searchGutendexCandidates(plainTerm, targetLang, limit = maxResults) }.orEmpty()
+            gdItems.forEach(::addUnique)
+        }
+
         return out
+    }
+
+    private fun formatGoogleBooksQuery(raw: String): String {
+        val m = Regex("(?i)^(inauthor|subject):(.+)$").matchEntire(raw.trim()) ?: return raw.trim()
+        val prefix = m.groupValues[1].lowercase()
+        val value = m.groupValues[2].trim().trim('"')
+        return if (value.contains(' ')) "$prefix:\"$value\"" else "$prefix:$value"
+    }
+
+    private suspend fun searchAppleBooks(
+        term: String,
+        language: String?,
+        limit: Int,
+    ): List<CatalogCandidate> {
+        val clean = term.trim()
+        if (clean.isBlank()) return emptyList()
+        val isEn = language == "en"
+        val country = if (isEn) "US" else "FR"
+        val langParam = if (isEn) "en_us" else "fr_fr"
+        val storeLang = if (isEn) "en" else "fr"
+        val params = listOf(
+            "media" to "ebook",
+            "entity" to "ebook",
+            "country" to country,
+            "lang" to langParam,
+            "limit" to limit.coerceIn(1, 25).toString(),
+            "term" to clean,
+        )
+        val url = "https://itunes.apple.com/search?${queryParams(params)}"
+        val root = http.execute(DirectRequest(url)).requireSuccess("Apple Books").json("Apple Books")
+        val ignoredGenres = setOf("livres", "books", "ebooks", "ebook")
+        return root.objects("results").mapNotNull { row ->
+            val vTitle = row.str("trackName")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val author = row.str("artistName")?.trim()?.takeIf { it.isNotBlank() }
+            val genres = stringList(row, "genres").filter { it.lowercase() !in ignoredGenres }
+            val rawDesc = row.str("description")
+            val desc = rawDesc?.let { runCatching { Jsoup.parse(it).text() }.getOrDefault(it) }?.takeIf { it.isNotBlank() }
+            val cover = row.str("artworkUrl100")
+                ?.replace("100x100bb", "300x300bb")
+                ?.replace("http://", "https://")
+            val year = row.str("releaseDate")?.take(4)?.toIntOrNull()
+            CatalogCandidate(
+                title = vTitle,
+                author = author,
+                genres = genres,
+                description = desc,
+                coverUrl = cover,
+                year = year,
+                language = storeLang,
+            )
+        }
+    }
+
+    private suspend fun searchGutendexCandidates(
+        query: String,
+        language: String?,
+        limit: Int,
+    ): List<CatalogCandidate> {
+        val clean = query.trim()
+        if (clean.isBlank()) return emptyList()
+        val params = buildList {
+            add("search" to clean)
+            if (language in setOf("fr", "en")) add("languages" to language!!)
+        }
+        val url = "https://gutendex.com/books/?${queryParams(params)}"
+        val root = http.execute(DirectRequest(url)).requireSuccess("Project Gutenberg").json("Project Gutenberg")
+        return root.objects("results").take(limit).mapNotNull { book ->
+            val vTitle = book.str("title")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val authors = book.objects("authors").mapNotNull { row ->
+                row.str("name")?.let { raw ->
+                    val parts = raw.split(',').map { it.trim() }
+                    if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                        "${parts[1]} ${parts[0]}"
+                    } else raw.trim()
+                }
+            }.joinToString(", ").takeIf { it.isNotBlank() }
+            val subjects = stringList(book, "subjects").take(4)
+            val summary = stringList(book, "summaries").firstOrNull()
+            val lang = stringList(book, "languages").firstOrNull()?.take(2)?.lowercase()
+            val formats = book["formats"] as? JsonObject
+            val cover = formats?.entries?.firstOrNull { (mime, _) ->
+                mime.startsWith("image/jpeg", ignoreCase = true)
+            }?.value?.let { (it as? JsonPrimitive)?.contentOrNull }
+                ?.replace("http://", "https://")
+                ?.takeIf { it.startsWith("https://") }
+            CatalogCandidate(
+                title = vTitle,
+                author = authors,
+                genres = subjects,
+                description = summary,
+                coverUrl = cover,
+                year = null,
+                language = lang,
+            )
+        }
     }
 
     private suspend fun fetchMeta(title: String, author: String?, language: String?): CachedMeta? {
